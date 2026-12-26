@@ -18,7 +18,7 @@ permissions:
 
 env:
   CARGO_TERM_COLOR: always
-  NIGHTLY_TOOLCHAIN: nightly-2026-10-26
+  NIGHTLY_TOOLCHAIN: nightly-2026-12-26
 
 jobs:
   host:
@@ -27,7 +27,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        toolchain: ['1.85.0', '1.99.1']
+        toolchain: ['1.85.0', '1.101.0']
     env:
       RUST_TOOLCHAIN: ${{ matrix.toolchain }}
     steps:
@@ -41,11 +41,13 @@ jobs:
         run: cargo +"$RUST_TOOLCHAIN" build --workspace --all-targets --locked
       - name: Test workspace
         run: cargo +"$RUST_TOOLCHAIN" test --workspace --locked
+      - name: Check cross-platform no_std consumer
+        run: cargo +"$RUST_TOOLCHAIN" check --manifest-path tests/link-smoke/Cargo.toml -p oldwin-no-std-smoke --locked --lib
       - name: Clippy
-        if: matrix.toolchain == '1.99.1'
+        if: matrix.toolchain == '1.101.0'
         run: cargo +"$RUST_TOOLCHAIN" clippy --workspace --all-targets --locked -- -D warnings
       - name: Test release planning
-        if: matrix.toolchain == '1.99.1'
+        if: matrix.toolchain == '1.101.0'
         run: python3 -m unittest discover -s tests -p 'test_publish.py' -v
 
   format:
@@ -73,7 +75,7 @@ jobs:
       fail-fast: false
       matrix:
         arch: [x86, x86_64]
-        toolchain: ['1.85.0', '1.99.1']
+        toolchain: ['1.85.0', '1.101.0']
         mode: [yy-only, dynamic, static]
         include:
           - arch: x86
@@ -117,6 +119,8 @@ jobs:
             $features = "$os,$feature"
             cargo "+$env:RUST_TOOLCHAIN" build --manifest-path tests/link-smoke/Cargo.toml --target $env:TARGET --locked --no-default-features --features $features --lib --bin oldwin-link-smoke
             if ($LASTEXITCODE -ne 0) { throw "$os build failed: $LASTEXITCODE" }
+            cargo "+$env:RUST_TOOLCHAIN" check --manifest-path tests/link-smoke/Cargo.toml -p oldwin-no-std-smoke --target $env:TARGET --locked --no-default-features --features $features --lib
+            if ($LASTEXITCODE -ne 0) { throw "$os no_std check failed: $LASTEXITCODE" }
             $exe = Join-Path $env:CARGO_TARGET_DIR "$env:TARGET/debug/oldwin-link-smoke.exe"
             & $exe
             if ($LASTEXITCODE -ne 0) { throw "$os executable failed: $LASTEXITCODE" }

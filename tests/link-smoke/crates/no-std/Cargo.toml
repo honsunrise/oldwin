@@ -1,0 +1,24 @@
+[package]
+name = "oldwin-no-std-smoke"
+version = "0.0.0"
+edition = "2024"
+rust-version = "1.85"
+publish = false
+
+[lib]
+test = false
+doctest = false
+bench = false
+
+[target.'cfg(target_family = "windows")'.dependencies]
+oldwin-targets = { path = "../../../../oldwin-targets", default-features = false }
+
+[features]
+default = ["win7", "vc-ltl5"]
+vc-ltl5 = ["oldwin-targets/vc-ltl5"]
+yy-thunks = ["oldwin-targets/yy-thunks"]
+xp = ["oldwin-targets/xp"]
+vista = ["oldwin-targets/vista"]
+win7 = ["oldwin-targets/win7"]
+win8 = ["oldwin-targets/win8"]
+win10 = ["oldwin-targets/win10"]

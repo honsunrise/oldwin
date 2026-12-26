@@ -1,5 +1,5 @@
 <p align="center">
-  <img src="assets/logo.jpeg" alt="OldWin">
+  <img src="https://raw.githubusercontent.com/honsunrise/oldwin/main/assets/logo.jpeg" alt="OldWin">
 </p>
 
 <br>
@@ -18,11 +18,11 @@ The crate relies heavily on [YY-Thunks](https://github.com/Chuyu-Team/YY-Thunks)
 ## Usage
 
 The minimum supported Rust version (MSRV) is **1.85**, required by Rust edition
-**2024**. This workspace pins **1.99.1** in `rust-toolchain.toml` for development
+**2024**. This workspace pins **1.101.0** in `rust-toolchain.toml` for development
 and verifies builds with it.
 
 Bundled native libraries:
-- [YY-Thunks 1.2.3](https://github.com/Chuyu-Team/YY-Thunks/releases/tag/v1.2.3)
+- [YY-Thunks 1.2.4-Beta.4](https://github.com/Chuyu-Team/YY-Thunks/releases/tag/v1.2.4-Beta.4)
 - [VC-LTL5 5.3.1](https://github.com/Chuyu-Team/VC-LTL5/releases/tag/v5.3.1)
 
 The Windows-version features select native compatibility libraries; they do not
@@ -42,7 +42,7 @@ VC-LTL patch library for a 0.1 consumer.
 ```toml
 # use yy-thunks and vc-ltl5 on Windows 7
 [target.'cfg(target_family = "windows")'.dependencies]
-oldwin-targets = { version = "0.2.1", default-features = false, features = [
+oldwin-targets = { version = "0.2.2", default-features = false, features = [
   "win7",
   "yy-thunks",
   "vc-ltl5",
@@ -50,7 +50,7 @@ oldwin-targets = { version = "0.2.1", default-features = false, features = [
 
 [build-dependencies]
 # use yy-thunks and vc-ltl5 on Windows 7
-oldwin = { version = "0.2.1", default-features = false, features = [
+oldwin = { version = "0.2.2", default-features = false, features = [
   "win7",
   "yy-thunks",
   "vc-ltl5",
@@ -58,6 +58,8 @@ oldwin = { version = "0.2.1", default-features = false, features = [
 ```
 
 ### 2. Modify `build.rs`
+
+For a binary/application package (one that defines at least one `[[bin]]` target):
 
 ```rust
 // build.rs
@@ -68,6 +70,11 @@ fn main() {
 }
 ```
 
+For a library-only crate (no `[[bin]]` targets), omit `oldwin::overwrite_subsystem`
+and call only `oldwin::inject()`. Cargo rejects `cargo:rustc-link-arg-bins` from
+packages without a binary target; the final executable package owns subsystem
+selection.
+
 ### 3. Build the Windows 7 Standard Library
 
 The `i686-win7-windows-msvc` and `x86_64-win7-windows-msvc` targets are
@@ -77,7 +84,7 @@ Rust does not distribute precompiled standard libraries for them. Do not use
 and use `-Zbuild-std` instead:
 
 ```shell
-rustup toolchain install nightly-2026-10-26 --profile minimal --component rust-src
+rustup toolchain install nightly-2026-12-26 --profile minimal --component rust-src
 ```
 
 Build on Windows with the MSVC C++ build tools and Windows SDK installed.
@@ -104,33 +111,44 @@ rustflags = [
 
 Build your project using the {i686, x86_64}-win7-windows-msvc toolchain.
 
-> `+nightly-2026-10-26` overrides the workspace's stable toolchain for `build-std`.
+> `+nightly-2026-12-26` overrides the workspace's stable toolchain for `build-std`.
 > For Windows 10 or newer, the ordinary `*-pc-windows-msvc` targets can use stable Rust.
 
 ```shell
-cargo +nightly-2026-10-26 build --target i686-win7-windows-msvc -Zbuild-std
-cargo +nightly-2026-10-26 build --target x86_64-win7-windows-msvc -Zbuild-std
+cargo +nightly-2026-12-26 build --target i686-win7-windows-msvc -Zbuild-std
+cargo +nightly-2026-12-26 build --target x86_64-win7-windows-msvc -Zbuild-std
 ```
 
 ### Library Consumers
 
+In a library-only crate (without `[[bin]]` targets), call only `oldwin::inject()`
+in `build.rs` and leave `oldwin::overwrite_subsystem(...)` to the final binary
+package. Keep `oldwin-targets` as a normal dependency (and reference it with
+`#[cfg(target_family = "windows")] use oldwin_targets as _;` when declared under
+`[target.'cfg(target_family = "windows")'.dependencies]`) so the native search
+paths reach the final executable without breaking non-Windows builds.
+
 YY-Thunks COFF `.obj` files are linked with `static:-bundle,+verbatim`, so Rust
 does not try to unpack them as archives when building an `rlib`
-([issue #1](https://github.com/honsunrise/oldwin/issues/1)). Keep `oldwin-targets`
-as a normal dependency so the native search paths reach the final executable.
-CRT archives also use `-bundle` and are linked on demand, rather than forced
-wholesale into each consuming Rust library.
+([issue #1](https://github.com/honsunrise/oldwin/issues/1)).
+UCRT and VCRuntime archives (`ucrt`, `libucrt`, `vcruntime`, `libvcruntime`) also
+use `-bundle` and are linked on demand, rather than forced wholesale into each
+consuming Rust library. On `win8` and `win10` with `vc-ltl5`,
+`vccorlib140.patch.lib` is currently linked with `static:+verbatim` (without
+`-bundle`), so its members are bundled into consuming `rlib` archives.
 If you build a native `staticlib` rather than an `rlib`, `-bundle` does not embed
-the thunk object: the final non-Rust link step must also supply the matching
-YY-Thunks object and CRT libraries.
+the thunk object or UCRT/VCRuntime archives: the final non-Rust link step must
+also supply the matching YY-Thunks object and CRT libraries.
 
 ### Link Regression Smoke
 
-`tests/link-smoke` exercises a Rust library calling a Windows API and a separate
-executable consuming that library. Build and run it on Windows with:
+`tests/link-smoke` exercises a standalone library-only crate
+(`tests/link-smoke/crates/dep`, calling only `oldwin::inject()`) calling a Windows
+API and a separate binary package consuming that library. Build and run it on
+Windows with:
 
 ```shell
-cargo +nightly-2026-10-26 run --manifest-path tests/link-smoke/Cargo.toml --target x86_64-win7-windows-msvc -Zbuild-std
+cargo +nightly-2026-12-26 run --manifest-path tests/link-smoke/Cargo.toml --target x86_64-win7-windows-msvc -Zbuild-std
 ```
 
 The default features are `win7,vc-ltl5`. Use `--no-default-features --features
@@ -142,7 +160,7 @@ Compilation/linking success is not proof that a binary runs on XP or Vista.
 
 GitHub Actions runs on pushes, pull requests, and manual dispatch:
 
-- Linux workspace build/test on Rust **1.85.0** and **1.99.1**, plus Clippy and
+- Linux workspace build/test on Rust **1.85.0** and **1.101.0**, plus Clippy and
   formatting checks.
 - Native Windows MSVC build/run on both architectures and both stable versions,
   covering all five OS features with YY-Thunks alone, dynamic CRT, and static CRT.
@@ -158,10 +176,10 @@ system clock, CRT reallocation across growth/shrink transitions, and CRT number
 parsing with valid and invalid input. Run them on Windows:
 
 ```shell
-cargo +1.99.1 test --manifest-path tests/link-smoke/Cargo.toml --target x86_64-pc-windows-msvc --locked --test runtime
+cargo +1.101.0 test --manifest-path tests/link-smoke/Cargo.toml --target x86_64-pc-windows-msvc --locked --test runtime
 ```
 
-For a Windows 7 standard-library build, use `+nightly-2026-10-26`,
+For a Windows 7 standard-library build, use `+nightly-2026-12-26`,
 `--target x86_64-win7-windows-msvc`, and `-Zbuild-std`. These tests are a separate
 Cargo workspace; the root `cargo test --workspace` does not run them.
 
@@ -192,7 +210,7 @@ devenv shell
 ```
 
 `--impure` lets devenv's flake integration determine the checkout directory.
-The shell provides Rust 1.99.1, Cargo, Clippy, rustfmt, Rust sources, a C linker,
+The shell provides Rust 1.101.0, Cargo, Clippy, rustfmt, Rust sources, a C linker,
 Python, actionlint, and nixfmt. Run `oldwin-check` inside either shell for host
 Rust tests, Clippy, release-planning tests, and workflow validation. The native
 CLI can run the same checks without entering an interactive shell:
@@ -214,13 +232,13 @@ devenv update
 
 ## Publishing Releases
 
-Push a version tag such as **`v0.2.1`** to start the release workflow. The tag must
+Push a version tag such as **`v0.2.2`** to start the release workflow. The tag must
 point to a commit already on `main`. Its version must match all publishable
 package manifests (ignoring native-library build metadata).
 
 ```shell
-git tag -a v0.2.1 -m "v0.2.1"
-git push origin v0.2.1
+git tag -a v0.2.2 -m "v0.2.2"
+git push origin v0.2.2
 ```
 
 The workflow validates package archives and runs the complete CI matrix before
@@ -247,10 +265,10 @@ Local commands use the same publisher:
 
 ```shell
 # Safe default: package verification only, no upload.
-python3 scripts/publish.py --version 0.2.1
+python3 scripts/publish.py --version 0.2.2
 
 # Explicitly upload missing versions using Cargo's configured credential.
-python3 scripts/publish.py --version 0.2.1 --publish
+python3 scripts/publish.py --version 0.2.2 --publish
 ```
 
 ## Contributing
@@ -263,7 +281,12 @@ Contributions of all kinds are welcome, including:
 
 ## License
 
-OldWin is released under the [MIT License](LICENSE).
+OldWin's Rust source code is released under the [MIT License](LICENSE).
+
+Bundled third-party native libraries retain their upstream licenses (included in
+the respective platform crate packages):
+- [YY-Thunks](https://github.com/Chuyu-Team/YY-Thunks) — MIT License (Copyright Chuyu-Team), see [licenses/LICENSE-YY-THUNKS](licenses/LICENSE-YY-THUNKS).
+- [VC-LTL5](https://github.com/Chuyu-Team/VC-LTL5) — Eclipse Public License 2.0 (EPL-2.0, Copyright Chuyu-Team; source code available at the VC-LTL5 repository), see [licenses/LICENSE-VC-LTL5](licenses/LICENSE-VC-LTL5).
 
 ## Very Very Thanks
 

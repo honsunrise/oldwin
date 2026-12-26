@@ -6,8 +6,10 @@ rust-version = "1.85"
 publish = false
 
 [workspace]
+members = ["crates/dep", "crates/no-std"]
 
 [dependencies]
+oldwin-link-smoke-lib = { path = "crates/dep", default-features = false }
 oldwin-targets = { path = "../../oldwin-targets", default-features = false }
 
 [build-dependencies]
@@ -16,10 +18,18 @@ oldwin = { path = "../../oldwin", default-features = false }
 [features]
 default = ["win7", "vc-ltl5"]
 gui = []
-vc-ltl5 = ["oldwin/vc-ltl5", "oldwin-targets/vc-ltl5"]
-yy-thunks = ["oldwin/yy-thunks", "oldwin-targets/yy-thunks"]
-xp = ["oldwin/xp", "oldwin-targets/xp"]
-vista = ["oldwin/vista", "oldwin-targets/vista"]
-win7 = ["oldwin/win7", "oldwin-targets/win7"]
-win8 = ["oldwin/win8", "oldwin-targets/win8"]
-win10 = ["oldwin/win10", "oldwin-targets/win10"]
+vc-ltl5 = [
+  "oldwin/vc-ltl5",
+  "oldwin-link-smoke-lib/vc-ltl5",
+  "oldwin-targets/vc-ltl5",
+]
+yy-thunks = [
+  "oldwin/yy-thunks",
+  "oldwin-link-smoke-lib/yy-thunks",
+  "oldwin-targets/yy-thunks",
+]
+xp = ["oldwin/xp", "oldwin-link-smoke-lib/xp", "oldwin-targets/xp"]
+vista = ["oldwin/vista", "oldwin-link-smoke-lib/vista", "oldwin-targets/vista"]
+win7 = ["oldwin/win7", "oldwin-link-smoke-lib/win7", "oldwin-targets/win7"]
+win8 = ["oldwin/win8", "oldwin-link-smoke-lib/win8", "oldwin-targets/win8"]
+win10 = ["oldwin/win10", "oldwin-link-smoke-lib/win10", "oldwin-targets/win10"]
