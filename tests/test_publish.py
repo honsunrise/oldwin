@@ -1,7 +1,14 @@
 import json
 import unittest
 
-from scripts.publish import pending_packages, publish_order, release_request, require_indexed, workspace_packages
+from scripts.publish import (
+    find_published_version,
+    pending_packages,
+    publish_order,
+    release_request,
+    require_indexed,
+    workspace_packages,
+)
 
 
 def package(name, dependencies=(), version="0.2.1"):
@@ -103,6 +110,35 @@ class PublishTests(unittest.TestCase):
                     require_indexed("oldwin-native", "0.2.1+5.3.1", index)
         available = json.dumps({"vers": "0.2.1+5.3.1", "yanked": False})
         require_indexed("oldwin-native", "0.2.1+5.3.1", old + "\n" + available)
+
+    def test_build_metadata_collision_is_detected_and_rejected(self):
+        index_entries = [
+            {"vers": "0.2.1+1.2.3", "yanked": False},
+            {"vers": "0.2.1-alpha.1+1.2.3", "yanked": False},
+        ]
+        # Different build metadata on an already-published base version collides on crates.io.
+        collision = find_published_version(index_entries, "0.2.1+1.2.4-Beta.4")
+        self.assertEqual(collision, {"num": "0.2.1+1.2.3", "yanked": False})
+        self.packages["oldwin-native"]["version"] = "0.2.1+1.2.4-Beta.4"
+        uploaded = dict.fromkeys(self.packages)
+        uploaded["oldwin-native"] = collision
+        with self.assertRaisesRegex(ValueError, "mismatched"):
+            pending_packages(self.packages, uploaded)
+
+        # Adjacent safe cases: exact match resumes, newer base version and distinct prerelease are allowed.
+        self.assertEqual(
+            find_published_version(index_entries, "0.2.1+1.2.3"),
+            {"num": "0.2.1+1.2.3", "yanked": False},
+        )
+        self.assertIsNone(find_published_version(index_entries, "0.2.2+1.2.4-Beta.4"))
+        self.assertIsNone(find_published_version(index_entries, "0.2.1-beta.1+1.2.4"))
+
+        # API payload format (`num`) and yanked entries are also detected.
+        api_entries = [{"num": "0.2.1+1.2.3", "yanked": True}]
+        self.assertEqual(
+            find_published_version(api_entries, "0.2.1+1.2.3"),
+            {"num": "0.2.1+1.2.3", "yanked": True},
+        )
 
 
 if __name__ == "__main__":

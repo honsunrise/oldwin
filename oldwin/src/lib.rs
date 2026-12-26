@@ -21,6 +21,10 @@ impl Display for Subsystem {
     }
 }
 
+/// Overrides the PE subsystem (and entry point for GUI binaries) on Windows MSVC.
+///
+/// Call this only from packages that define a binary target (`[[bin]]`), because
+/// Cargo rejects `cargo:rustc-link-arg-bins` from library-only crates.
 pub fn overwrite_subsystem(subsystem: Subsystem) {
     let target_os = std::env::var("CARGO_CFG_TARGET_OS").unwrap();
     let target_env = std::env::var("CARGO_CFG_TARGET_ENV").unwrap();
@@ -31,6 +35,11 @@ pub fn overwrite_subsystem(subsystem: Subsystem) {
     }
 
     let target_arch = std::env::var("CARGO_CFG_TARGET_ARCH").unwrap();
+    if !matches!(target_arch.as_str(), "x86" | "x86_64") {
+        println!("cargo:warning=Unsupported Architecture!");
+        return;
+    }
+
     let os_version = if target_arch == "x86_64" && cfg!(feature = "xp") {
         ",5.2"
     } else if target_arch == "x86" && cfg!(feature = "xp") {
@@ -51,6 +60,9 @@ pub fn overwrite_subsystem(subsystem: Subsystem) {
     }
 }
 
+/// Emits Cargo link directives for the enabled YY-Thunks and VC-LTL5 features.
+///
+/// Safe to call from both library-only (`rlib`) and binary packages.
 pub fn inject() {
     let target_os = std::env::var("CARGO_CFG_TARGET_OS").unwrap();
     let target_env = std::env::var("CARGO_CFG_TARGET_ENV").unwrap();
@@ -87,9 +99,12 @@ pub fn inject() {
         },
     }
 
-    let target_feature = std::env::var("CARGO_CFG_TARGET_FEATURE").unwrap();
+    let target_feature = std::env::var("CARGO_CFG_TARGET_FEATURE").unwrap_or_default();
     if cfg!(feature = "vc-ltl5") {
-        if target_feature.contains("crt-static") {
+        if target_feature
+            .split(',')
+            .any(|feature| feature == "crt-static")
+        {
             println!("cargo:rustc-link-arg=/NODEFAULTLIB:LIBVCRUNTIME");
             println!("cargo:rustc-link-arg=/NODEFAULTLIB:LIBUCRT");
             println!("cargo:rustc-link-lib=static:-bundle=libucrt");

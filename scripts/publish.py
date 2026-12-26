@@ -15,6 +15,10 @@ ROOT = Path(__file__).resolve().parents[1]
 USER_AGENT = "oldwin-publish (https://github.com/honsunrise/oldwin)"
 
 
+def base_version(version):
+    return version.split("+", 1)[0]
+
+
 def release_request(event_name, ref, version, dry_run):
     """Bind a release request to its tag, or to main for a manual dry run."""
     if event_name == "push":
@@ -52,7 +56,7 @@ def workspace_packages(metadata, version):
     mismatched = [
         f"{name}={p['version']}"
         for name, p in packages.items()
-        if p["version"].split("+")[0] != version
+        if base_version(p["version"]) != version
     ]
     if mismatched:
         raise ValueError(f"Requested version {version} does not match: {', '.join(mismatched)}")
@@ -84,6 +88,21 @@ def publish_order(packages):
     return ordered
 
 
+def find_published_version(entries, version):
+    """Find an existing published entry occupying the same SemVer precedence (ignoring +build)."""
+    target_base = base_version(version)
+    matched = None
+    for entry in entries:
+        num = entry.get("num") if "num" in entry else entry.get("vers")
+        if num is None or base_version(num) != target_base:
+            continue
+        candidate = {"num": num, "yanked": bool(entry.get("yanked", False))}
+        if candidate["num"] != version or candidate["yanked"]:
+            return candidate
+        matched = candidate
+    return matched
+
+
 def pending_packages(packages, published):
     pending = []
     for name in publish_order(packages):
@@ -101,14 +120,44 @@ def fetch(url):
         return response.read().decode("utf-8")
 
 
-def published_version(name, version):
-    url = f"https://crates.io/api/v1/crates/{name}/{urllib.parse.quote(version, safe='')}"
+def crate_index_path(name):
+    lower = name.lower()
+    if len(lower) < 3:
+        return f"{len(lower)}/{lower}"
+    if len(lower) == 3:
+        return f"3/{lower[0]}/{lower}"
+    return f"{lower[:2]}/{lower[2:4]}/{lower}"
+
+
+def fetch_index(name):
     try:
-        return json.loads(fetch(url))["version"]
+        return fetch(f"https://index.crates.io/{crate_index_path(name)}")
     except urllib.error.HTTPError as error:
         if error.code == 404:
-            return None
+            return ""
         raise
+
+
+def published_version(name, version, check_api=True):
+    index_entries = [json.loads(line) for line in fetch_index(name).splitlines() if line.strip()]
+    indexed = find_published_version(index_entries, version)
+    if not check_api:
+        return indexed
+
+    url = f"https://crates.io/api/v1/crates/{urllib.parse.quote(name, safe='')}"
+    try:
+        api_entries = json.loads(fetch(url)).get("versions", [])
+    except urllib.error.HTTPError as error:
+        if error.code == 404:
+            api_entries = []
+        else:
+            raise
+    from_api = find_published_version(api_entries, version)
+    if from_api is not None and (from_api["num"] != version or from_api["yanked"]):
+        return from_api
+    if indexed is not None and (indexed["num"] != version or indexed["yanked"]):
+        return indexed
+    return from_api or indexed
 
 
 def require_indexed(name, version, index_text):
@@ -122,20 +171,7 @@ def require_indexed(name, version, index_text):
 
 
 def check_dependency_index(name, version):
-    lower = name.lower()
-    if len(lower) < 3:
-        index_path = f"{len(lower)}/{lower}"
-    elif len(lower) == 3:
-        index_path = f"3/{lower[0]}/{lower}"
-    else:
-        index_path = f"{lower[:2]}/{lower[2:4]}/{lower}"
-    try:
-        index_text = fetch(f"https://index.crates.io/{index_path}")
-    except urllib.error.HTTPError as error:
-        if error.code != 404:
-            raise
-        index_text = ""
-    require_indexed(name, version, index_text)
+    require_indexed(name, version, fetch_index(name))
 
 
 def run(version, upload):
@@ -143,15 +179,22 @@ def run(version, upload):
         ["cargo", "metadata", "--no-deps", "--locked", "--format-version=1"], cwd=ROOT
     ))
     packages = workspace_packages(metadata, version)
+    published = {
+        name: published_version(name, p["version"], check_api=upload)
+        for name, p in packages.items()
+    }
+    pending = pending_packages(packages, published)
     if not upload:
         subprocess.run(
             ["cargo", "publish", "--workspace", "--dry-run", "--locked"], cwd=ROOT, check=True
         )
-        print("Dry run completed; no crates were uploaded.", flush=True)
+        print(
+            f"Dry run completed (already published: {len(packages) - len(pending)}, "
+            f"pending: {len(pending)}); no crates were uploaded.",
+            flush=True,
+        )
         return
 
-    published = {name: published_version(name, p["version"]) for name, p in packages.items()}
-    pending = pending_packages(packages, published)
     print(f"Already published: {len(packages) - len(pending)}; remaining: {len(pending)}", flush=True)
     for name in pending:
         for dependency in sorted(internal_dependencies(packages[name], packages)):
@@ -163,7 +206,7 @@ def run(version, upload):
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--version", required=True, help="Expected release version, e.g. 0.2.1")
+    parser.add_argument("--version", required=True, help="Expected release version, e.g. 0.2.2")
     parser.add_argument("--publish", action="store_true", help="Upload missing versions (default: dry run)")
     args = parser.parse_args()
     try:
